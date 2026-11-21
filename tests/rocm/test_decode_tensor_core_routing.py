@@ -169,10 +169,10 @@ def test_declines_do_not_consult_the_selector(monkeypatch):
 
 
 @requires_aiter
-@pytest.mark.parametrize("head_dim", [80, 96, 112, 160])
+@pytest.mark.parametrize("head_dim", [80, 96, 112, 160, 320])
 def test_head_dims_pa_v1_gets_wrong_never_reach_aiter(head_dim):
-    """PA v1 returns wrong trailing columns off multiples of 64. fa2 builds none
-    of these either, so auto declines and explicit AITER raises."""
+    """PA v1 returns wrong trailing columns at 80-160 and is unmeasured above 256.
+    fa2 builds none of these either, so auto declines and explicit AITER raises."""
     w = _wrapper(torch.device("cuda:0"), use_tensor_cores=True)
     reason = w._aiter_decode_decline_reason(1, 16, 4, head_dim)
     assert reason is not None and f"head_dim {head_dim}" in reason

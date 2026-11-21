@@ -312,7 +312,8 @@ launches a kernel, so run it as a GPU-attached job.
 AITER batch decode, MoE and the opt-in norm, rope and activation shims are
 covered by neither route: decode compiles its paged-attention kernel at
 `plan()`, the rest on first use. A decode variant took 14 s on gfx950 (MI355X),
-and one is built per GQA group, head dim, page size and dtype, plus one more
+and one is built per GQA group, head dim, page size, dtype, soft cap on/off and
+sliding window on/off, plus one more
 each time the batch's longest context crosses a multiple of 16,384 tokens.
 
 The store lives under FlashInfer's cache directory, at
@@ -433,8 +434,9 @@ kwargs below are parameters of it.
 * `q_dtype != kv_dtype` — mixed-precision Q/KV is unsupported
 * `head_dim_qk != head_dim_vo` (e.g. DeepSeek-style MLA with 192/128)
 * `pos_encoding_mode != "NONE"` — AITER attention supports only `"NONE"`
-* batch decode: `q_len_per_req > 1`, a head dim that is not a multiple of 64 or
-  a GQA group above 16 (AITER's decode returns wrong values at both), a page
+* batch decode: `q_len_per_req > 1`, a head dim outside 64/128/192/256 or a GQA
+  group above 16 (AITER's decode returns wrong values at head dims 80, 96, 112 and
+  160 and at groups above 16), a page
   size above 32, or a `jit_args` variant.
   Plain decode serves a group its kernel lacks on the tensor-core kernel; fa2
   builds no head dim outside 64, 128 and 256, so those plans fail loudly rather

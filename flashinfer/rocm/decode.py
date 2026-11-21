@@ -484,9 +484,9 @@ _AITER_PA_V1_MAX_PAGE_SIZE = 32
 # Largest GQA group PA v1 computes correctly: above 16 its per-loop head indexing
 # leaves query heads unwritten (garbage or NaN), as vLLM's own gate assumes.
 _AITER_PA_V1_MAX_GQA = 16
-# PA v1 computes the full output only at head dims that are multiples of 64; 80,
-# 96, 112 and 160 return wrong trailing columns.
-_AITER_PA_V1_HEAD_DIM_MULTIPLE = 64
+# Head dims PA v1 was measured correct at; 80, 96, 112 and 160 return wrong
+# trailing columns, and nothing above 256 was measured.
+_AITER_PA_V1_HEAD_DIMS = (64, 128, 192, 256)
 
 
 # One-time-per-device warning that any return_lse=True call against an AITER-planned
@@ -1010,7 +1010,8 @@ class BatchDecodeWithPagedKVCacheWrapper:
         use_tensor_cores : bool
             Whether to use tensor cores for the computation. Will be faster for large group
             size in grouped query attention. Defaults to ``False``. Under ``auto`` at one
-            query row per request, AITER serves the call either way.
+            query row per request, AITER serves eager calls either way; a tensor-core
+            wrapper stays on fa2 under graph capture and after a ``return_lse`` run.
 
         paged_kv_indptr_buffer : Optional[torch.Tensor]
             The user reserved buffer on GPU to store the indptr of the paged kv cache, the size
@@ -1033,7 +1034,7 @@ class BatchDecodeWithPagedKVCacheWrapper:
             If set to ``auto``, the wrapper will automatically choose the backend based on the
             device architecture and kernel availability. ``aiter`` selects AMD AITER's
             paged_attention_v1 kernel and requires gfx942/gfx950 plus NHD layout, fp16/bf16,
-            no positional encoding, head dims that are multiples of 64, pages up to 32,
+            no positional encoding, head dims 64/128/192/256, pages up to 32,
             GQA groups up to 16, no ``jit_args``, and one query row per request
             (``q_len_per_req=1``); ``use_tensor_cores`` does not matter there. The constructor raises if the GPU or the installed amd-aiter cannot
             serve it.
@@ -1591,11 +1592,10 @@ class BatchDecodeWithPagedKVCacheWrapper:
                     "AITER decode serves one query row per request; "
                     f"q_len_per_req={q_len_per_req} needs backend='fa2'"
                 )
-            if head_dim % _AITER_PA_V1_HEAD_DIM_MULTIPLE:
+            if head_dim not in _AITER_PA_V1_HEAD_DIMS:
                 raise ValueError(
-                    "AITER decode serves head dims that are multiples of "
-                    f"{_AITER_PA_V1_HEAD_DIM_MULTIPLE}; head_dim={head_dim} needs "
-                    "backend='fa2'"
+                    f"AITER decode serves head dims {_AITER_PA_V1_HEAD_DIMS}; "
+                    f"head_dim={head_dim} needs backend='fa2'"
                 )
             if num_qo_heads // num_kv_heads > _AITER_PA_V1_MAX_GQA:
                 raise ValueError(
@@ -2007,10 +2007,10 @@ class BatchDecodeWithPagedKVCacheWrapper:
                 "return_lse=True on a tensor-core wrapper (AITER decode emits no LSE)"
             )
         reason = None
-        if head_dim % _AITER_PA_V1_HEAD_DIM_MULTIPLE:
+        if head_dim not in _AITER_PA_V1_HEAD_DIMS:
             reason = (
-                f"head_dim {head_dim} is not a multiple of "
-                f"{_AITER_PA_V1_HEAD_DIM_MULTIPLE} (AITER PA v1 computes it wrongly)"
+                f"head_dim {head_dim} is outside {_AITER_PA_V1_HEAD_DIMS}, where "
+                "AITER PA v1 was measured correct"
             )
         elif group_size > _AITER_PA_V1_MAX_GQA:
             reason = (
@@ -2783,8 +2783,9 @@ class CUDAGraphBatchDecodeWithPagedKVCacheWrapper(BatchDecodeWithPagedKVCacheWra
 
         use_tensor_cores : bool
             Whether to use tensor cores for the computation. Will be faster for large group
-            size in grouped query attention. Defaults to ``False``. Under ``auto`` at one
-            query row per request, AITER serves the call either way.
+            size in grouped query attention. Defaults to ``False``. This wrapper
+            always captures, so under ``auto`` a tensor-core wrapper stays on fa2 and
+            only a plain one with ``max_seq_len`` reaches AITER.
 
         kv_layout : str
             The layout of the input k/v tensors, could be either ``NHD`` or ``HND``.

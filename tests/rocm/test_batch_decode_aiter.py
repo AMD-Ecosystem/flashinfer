@@ -213,12 +213,13 @@ def test_batch_decode_aiter_sizes_from_the_page_table_not_seq_lens(seq_lens):
 
 @requires_aiter
 @pytest.mark.parametrize("kv_lens", [[0, 0], [0, 55], [55, 0]])
-def test_batch_decode_aiter_requests_with_no_pages(kv_lens):
-    """A pageless request gets fa2's zero row, alone or in a mixed batch; PA v1
-    leaves that row unwritten, so the wrapper zeroes it."""
+@pytest.mark.parametrize("heads,dim", [(8, 128), (4, 256)])
+def test_batch_decode_aiter_requests_with_no_pages(kv_lens, heads, dim):
+    """A pageless request gets fa2's zero row, alone or in a mixed batch. PA v1
+    reduces that row from unwritten workspace, so the wrapper zeroes it."""
     torch.manual_seed(0)
     device = torch.device("cuda:0")
-    page, heads, dim, dtype = 16, 8, 128, torch.float16
+    page, dtype = 16, torch.float16
     k, v, indptr, indices, last = _build_paged_kv(
         2, kv_lens, page, heads, dim, dtype, device
     )

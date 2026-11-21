@@ -153,11 +153,13 @@ void batch_decode_with_paged_kv_cache_aiter(
 
   const int64_t max_num_partitions = (max_context_len + partition_size - 1) / partition_size;
 
-  // Workspace: exp_sums + max_logits + tmp_out, all on q.device.
+  // Workspace: exp_sums + max_logits + tmp_out, all on q.device, behind a lead pad.
   const std::size_t ws_bytes = flashinfer::AiterPaV1WorkspaceBytes(
       static_cast<int>(num_seqs), static_cast<int>(num_heads), static_cast<int>(max_num_partitions),
       static_cast<int>(head_size), q.element_size());
-  at::Tensor workspace_buffer = at::empty({static_cast<int64_t>(ws_bytes)},
+  const int64_t lead_pad = static_cast<int64_t>(
+      flashinfer::AiterPaV1WorkspaceLeadPad(static_cast<int>(head_size), q.element_size()));
+  at::Tensor workspace_buffer = at::empty({static_cast<int64_t>(ws_bytes) + lead_pad},
                                           at::TensorOptions().dtype(at::kByte).device(device));
 
   const float* unit_scale = get_unit_scale();  // k_scale/v_scale: see kUnitScale
@@ -165,8 +167,8 @@ void batch_decode_with_paged_kv_cache_aiter(
   const hipStream_t stream = c10::hip::getCurrentHIPStream();
 
   hipError_t status = flashinfer::BatchDecodeAiterPaV1Run(
-      so_path, func_name, o.data_ptr(), workspace_buffer.data_ptr(), q.data_ptr(),
-      paged_k_cache.data_ptr(), paged_v_cache.data_ptr(),
+      so_path, func_name, o.data_ptr(), workspace_buffer.data_ptr<uint8_t>() + lead_pad,
+      q.data_ptr(), paged_k_cache.data_ptr(), paged_v_cache.data_ptr(),
       static_cast<const int32_t*>(block_tables.data_ptr()),
       /*cu_query_lens_ptr=*/nullptr,  // pure decode (one Q token per seq)
       static_cast<const int32_t*>(context_lens.data_ptr()),
