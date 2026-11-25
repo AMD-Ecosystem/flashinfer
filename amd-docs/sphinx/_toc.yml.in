@@ -26,7 +26,7 @@ subtrees:
 
 - caption: About
   entries:
-  - url: https://rocm.blogs.amd.com/artificial-intelligence/flashinfer-release2/README.html
+  - url: https://rocm.blogs.amd.com/artificial-intelligence/flashinfer-release3/README.html
     title: ROCm FlashInfer blog
   - file: about/license.rst
     title: License
