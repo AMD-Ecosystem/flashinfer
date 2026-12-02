@@ -46,6 +46,14 @@ inline std::size_t AiterPaV1WorkspaceBytes(int num_seqs, int num_heads, int max_
   return per_part * (2 * sizeof(float) + dtype_bytes * static_cast<std::size_t>(head_size));
 }
 
+// Bytes to reserve before that workspace. PA v1's reducer reads partition -1 of a
+// zero-length context: for request 0 that is exp_sums[-1] and up to head_size
+// elements before tmp_out, which may precede the workspace itself.
+inline std::size_t AiterPaV1WorkspaceLeadPad(int head_size, std::size_t dtype_bytes) {
+  const std::size_t lowest = static_cast<std::size_t>(head_size) * dtype_bytes;
+  return (lowest + 255) / 256 * 256;
+}
+
 // Dense block table + context lengths from FlashInfer's flat paged-KV indexing.
 //
 //   block_tables[i][j] = j < npages(i) ? indices[indptr[i] + j] : 0
